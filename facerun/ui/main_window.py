@@ -50,6 +50,7 @@ class MainWindow(QMainWindow):
         self.result = None
         self.current_path = None
         self._history: list[np.ndarray] = []
+        self._redo_history: list[np.ndarray] = []
         self._showing_original = False
         self._build_ui()
 
@@ -140,6 +141,7 @@ class MainWindow(QMainWindow):
         self.original = image
         self.result = image.copy()
         self._history.clear()
+        self._redo_history.clear()
         self._showing_original = False
         self.view.set_image(image)
         self.filmstrip.addItem(str(path))
@@ -161,6 +163,7 @@ class MainWindow(QMainWindow):
     def _on_result(self, image):
         if self.result is not None:
             self._history.append(self.result.copy())
+        self._redo_history.clear()
         self.result = image
         self._showing_original = False
         self.view.set_image(image)
@@ -174,19 +177,25 @@ class MainWindow(QMainWindow):
 
     def undo(self):
         if self._history and self.result is not None:
+            self._redo_history.append(self.result.copy())
             self.result = self._history.pop()
             self._showing_original = False
             self.view.set_image(self.result)
             self.statusBar().showMessage("Последнее изменение отменено")
 
     def redo(self):
-        # Each operation is deterministic from the original and current slider values.
-        self.apply_retouch()
+        if self._redo_history and self.result is not None:
+            self._history.append(self.result.copy())
+            self.result = self._redo_history.pop()
+            self._showing_original = False
+            self.view.set_image(self.result)
+            self.statusBar().showMessage("Изменение восстановлено")
 
     def reset(self):
         if self.original is not None:
             if self.result is not None:
                 self._history.append(self.result.copy())
+                self._redo_history.clear()
             self.result = self.original.copy()
             self._showing_original = False
             self.view.set_image(self.original)
