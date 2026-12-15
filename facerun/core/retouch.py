@@ -20,7 +20,7 @@ class RetouchSettings:
 
 
 def _face_roi_mask(bgr: np.ndarray) -> np.ndarray:
-    """Conservative oval ROI around the largest frontal face; full frame fallback."""
+    """Conservative oval ROI around the largest frontal face; full-frame fallback."""
     h, w = bgr.shape[:2]
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
@@ -34,24 +34,24 @@ def _face_roi_mask(bgr: np.ndarray) -> np.ndarray:
         cv2.ellipse(mask, center, axes, 0, 0, 360, 255, -1, cv2.LINE_AA)
         mask = cv2.GaussianBlur(mask, (0, 0), max(2.0, fw * 0.025))
     else:
-        # Without a detector, rely on skin chroma alone rather than guessing a face.
         mask[:] = 255
     return mask
 
 
 def build_skin_mask(bgr: np.ndarray) -> np.ndarray:
-    """Soft skin likelihood from YCrCb, constrained to a detected face oval.
+    """Soft YCrCb skin likelihood constrained to a face oval.
 
-    This is deliberately a fallback heuristic, not a replacement for a trained parser.
+    This conservative heuristic is a fallback, not a trained semantic face parser.
     """
     ycc = cv2.cvtColor(bgr, cv2.COLOR_BGR2YCrCb)
     _, cr, cb = cv2.split(ycc)
-    chroma = cv2.inRange(cr, 132, 180) & cv2.inRange(cb,  imp := 70, 145)
-    # Keep chroma confidence soft at boundaries to avoid cut-out edges.
+    chroma = cv2.inRange(cr, 132, 180) & cv2.inRange(cb, 70, 145)
     chroma = cv2.GaussianBlur(chroma, (0, 0), 2.2)
     roi = _face_roi_mask(bgr)
-    skin = cv2.multiply(chroma, roi, scale=1.0 / 255.0)
-    return cv2.GaussianBlur(skin, (0, 0), 1.5)
+    # Use normalized float math: cv2.multiply on uint8 with scale < 1 quantizes
+    # almost all intermediate values to zero and destroys the soft mask.
+    skin = (chroma.astype(np.float32) / 255.0) * (roi.astype(np.float32) / 255.0)
+    return np.clip(cv2.GaussianBlur(skin, (0, 0), 1.5) * 255.0, 0, 255).astype(np.uint8)
 
 
 def retouch_image(bgr: np.ndarray, settings: RetouchSettings) -> np.ndarray:
@@ -69,19 +69,19 @@ def retouch_image(bgr: np.ndarray, settings: RetouchSettings) -> np.ndarray:
 
     src = bgr.astype(np.float32) / 255.0
     mask = build_skin_mask(bgr).astype(np.float32) / 255.0
-    # Edge-aware low-frequency estimate. Diameter is kept bounded for large images.
     diameter = 9 if max(bgr.shape[:2]) < 2500 else 13
-    smooth = cv2.bilateralFilter(bgr, diameter, 28 + 38 * s.smoothing, 18 + 30 * s.smoothing).astype(np.float32) / 255.0
-    # Preserve high-frequency detail (pores/fine texture) instead of replacing it.
+    smooth = cv2.bilateralFilter(
+        bgr, diameter, 28 + 38 * s.smoothing, 18 + 30 * s.smoothing
+    ).astype(np.float32) / 255.0
     detail = src - cv2.GaussianBlur(src, (0, 0), 2.0)
     detail_gain = 0.72 + 0.28 * s.protect_details
     candidate = smooth + detail * detail_gain
-    # Very restrained local tone equalization; no global skin recoloring.
     if s.tone_evening > 0:
         lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
         l, a, bb = cv2.split(lab)
         local = cv2.createCLAHE(clipLimit=1.15, tileGridSize=(8, 8)).apply(l)
-        l2 = cv2.addWeighted(l, 1.0 - 0.10 * s.tone_evening, local, 0.10 * s.tone_evening, 0)
+        l2 = cv2.addWeighted(l, 1.0 - 0.10 * s.tone_evening,
+                             local, 0.10 * s.tone_evening, 0)
         toned = cv2.cvtColor(cv2.merge((l2, a, bb)), cv2.COLOR_LAB2BGR).astype(np.float32) / 255.0
         candidate = candidate * (1.0 - 0.12 * s.tone_evening) + toned * (0.12 * s.tone_evening)
     alpha = np.clip(mask * s.smoothing * 0.82, 0.0, 0.82)[..., None]
