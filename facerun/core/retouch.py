@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import cv2
+import numpy as np
+
+
+@dataclass(frozen=True)
+class RetouchSettings:
+    smoothing: float = 0.28
+    tone_evening: float = 0.12
+    protect_details: float = 0.82
+
+    def validated(self) -> "RetouchSettings":
+        return RetouchSettings(
+            float(np.clip(self.smoothing, 0.0, 1.0)),
+            float(np.clip(self.tone_evening, 0.0, 1.0)),
+            float(np.clip(self.protect_details, 0.0, 1.0)),
+        )
+
+
+def _face_roi_mask(bgr: np.ndarray) -> np.ndarray:
+    """Conservative oval ROI around the largest frontal face; full frame fallback."""
+    h, w = bgr.shape[:2]
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    detector = cv2.CascadeClassifier(cascade_path)
+    faces = detector.detectMultiScale(gray, scaleFactor=1.12, minNeighbors=5, minSize=(48, 48))
+    mask = np.zeros((h, w), np.uint8)
+    if len(faces):
+        x, y, fw, fh = max(faces, key=lambda r: r[2] * r[3])
+        center = (x + fw // 2, y + int(fh * 0.53))
+        axes = (max(1, int(fw * 0.49)), max(1, int(fh * 0.58)))
+        cv2.ellipse(mask, center, axes, 0, 0, 360, 255, -1, cv2.LINE_AA)
+        mask = cv2.GaussianBlur(mask, (0, 0), max(2.0, fw * 0.025))
+    else:
+        # Without a detector, rely on skin chroma alone rather than guessing a face.
+        mask[:] = 255
+    return mask
+
+
+def build_skin_mask(bgr: np.ndarray) -> np.ndarray:
+    """Soft skin likelihood from YCrCb, constrained to a detected face oval.
+
+    This is deliberately a fallback heuristic, not a replacement for a trained parser.
+    """
+    ycc = cv2.cvtColor(bgr, cv2.COLOR_BGR2YCrCb)
+    _, cr, cb = cv2.split(ycc)
+    chroma = cv2.inRange(cr, 132, 180) & cv2.inRange(cb,  imp := 70, 145)
+    # Keep chroma confidence soft at boundaries to avoid cut-out edges.
+    chroma = cv2.GaussianBlur(chroma, (0, 0), 2.2)
+    roi = _face_roi_mask(bgr)
+    skin = cv2.multiply(chroma, roi, scale=1.0 / 255.0)
+    return cv2.GaussianBlur(skin, (0, 0), 1.5)
+
+
+def retouch_image(bgr: np.ndarray, settings: RetouchSettings) -> np.ndarray:
+    """Subtle skin smoothing with high-frequency texture recombination.
+
+    Input/output are uint8 BGR arrays. The original array is never modified.
+    """
+    if bgr is None or bgr.ndim != 3 or bgr.shape[2] != 3:
+        raise ValueError("Expected a non-empty HxWx3 BGR image")
+    if bgr.dtype != np.uint8:
+        raise ValueError("Expected uint8 image")
+    s = settings.validated()
+    if s.smoothing <= 0 and s.tone_evening <= 0:
+        return bgr.copy()
+
+    src = bgr.astype(np.float32) / 255.0
+    mask = build_skin_mask(bgr).astype(np.float32) / 255.0
+    # Edge-aware low-frequency estimate. Diameter is kept bounded for large images.
+    diameter = 9 if max(bgr.shape[:2]) < 2500 else 13
+    smooth = cv2.bilateralFilter(bgr, diameter, 28 + 38 * s.smoothing, 18 + 30 * s.smoothing).astype(np.float32) / 255.0
+    # Preserve high-frequency detail (pores/fine texture) instead of replacing it.
+    detail = src - cv2.GaussianBlur(src, (0, 0), 2.0)
+    detail_gain = 0.72 + 0.28 * s.protect_details
+    candidate = smooth + detail * detail_gain
+    # Very restrained local tone equalization; no global skin recoloring.
+    if s.tone_evening > 0:
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+        l, a, bb = cv2.split(lab)
+        local = cv2.createCLAHE(clipLimit=1.15, tileGridSize=(8, 8)).apply(l)
+        l2 = cv2.addWeighted(l, 1.0 - 0.10 * s.tone_evening, local, 0.10 * s.tone_evening, 0)
+        toned = cv2.cvtColor(cv2.merge((l2, a, bb)), cv2.COLOR_LAB2BGR).astype(np.float32) / 255.0
+        candidate = candidate * (1.0 - 0.12 * s.tone_evening) + toned * (0.12 * s.tone_evening)
+    alpha = np.clip(mask * s.smoothing * 0.82, 0.0, 0.82)[..., None]
+    out = src * (1.0 - alpha) + candidate * alpha
+    return np.clip(out * 255.0, 0, 255).astype(np.uint8)
+
+
+def remove_spot(bgr: np.ndarray, x: int, y: int, radius: int = 12) -> np.ndarray:
+    """Heal a small manually selected blemish using local Telea inpainting."""
+    h, w = bgr.shape[:2]
+    x, y = int(np.clip(x, 0, w - 1)), int(np.clip(y, 0, h - 1))
+    radius = int(np.clip(radius, 2, 80))
+    mask = np.zeros((h, w), np.uint8)
+    cv2.circle(mask, (x, y), radius, 255, -1, cv2.LINE_AA)
+    return cv2.inpaint(bgr, mask, max(2, radius * 0.55), cv2.INPAINT_TELEA)
