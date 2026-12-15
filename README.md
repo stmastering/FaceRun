@@ -8,10 +8,10 @@ The repository starts with a working, modular desktop prototype:
 - PySide6 desktop UI with image loading, zoom-to-fit, before/after preview, undo/redo, batch export and JPEG/PNG/TIFF output.
 - Background processing via Qt worker threads.
 - Non-destructive source handling: edits are derived from the loaded original and exports always write to a new path.
-- OpenCV skin-aware retouching with conservative chroma-based skin estimation, face-region constraint, edge-aware bilateral base/detail recombination and local inpainting brush.
-- Optional MediaPipe Face Landmarker integration point; optional models are never silently downloaded.
+- OpenCV skin-aware retouching with conservative chroma-based skin estimation, face-region constraint, edge-aware bilateral base/detail recombination and a local inpainting processing primitive.
+- Optional MediaPipe Face Landmarker and ONNX Runtime integration points; model files are never silently downloaded.
 
-This is a foundation, not a claim of parity with commercial mobile retouching. Dense face parsing and learned restoration require separately licensed model assets and validation on a representative portrait benchmark.
+This is a foundation, not a claim of parity with commercial mobile retouching. The inpainting primitive is not yet exposed as an interactive canvas brush. Dense face parsing and learned restoration require separately licensed model assets and validation on a representative portrait benchmark.
 
 ## Stack
 
@@ -37,13 +37,15 @@ pip install -e ".[build]"
 pyinstaller packaging/facerun.spec --noconfirm
 ```
 
-The build must be performed on Windows to produce a native Windows executable. Model files are not bundled until their upstream weights, redistribution terms and checksums have been reviewed.
+The build must be performed on Windows to produce a native Windows executable. Model files are not bundled until their upstream weights, redistribution terms and checksums have been reviewed. A GitHub Actions workflow can build and publish an artifact on manual dispatch or a version tag.
 
 ## Architecture
 
 - `facerun/core/retouch.py`: deterministic image operations and mask construction.
 - `facerun/core/session.py`: non-destructive edit history.
-- `facerun/workers.py`: cancellable-friendly Qt background task boundary.
+- `facerun/core/landmarks.py`: optional MediaPipe landmark adapter.
+- `facerun/core/onnx_runtime.py`: optional GPU-first/CPU-fallback inference session factory.
+- `facerun/workers.py`: background single-image and batch processing.
 - `facerun/ui/main_window.py`: desktop shell and export workflow.
 - `tests/`: numerical and non-destructive behavior tests.
 
