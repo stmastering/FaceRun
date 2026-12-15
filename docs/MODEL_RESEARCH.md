@@ -1,0 +1,35 @@
+# Model and algorithm research
+
+FaceRun treats FaceApp as a quality and workflow benchmark, not as evidence of its private architecture.
+
+## Candidate components
+
+| Component | Candidate | Strength | Limitation / decision |
+|---|---|---|---|
+| Face landmarks | MediaPipe Face Landmarker | 478 3D landmarks; practical local Python API; Apache-2.0 code | Needs a separately supplied task asset; landmarks are not dense semantic masks. Use for feature protection and geometry. |
+| Face parsing | BiSeNet / SegFormer face parsing | Dense labels for skin, brows, eyes, nose, lips, hair and accessories | Common released weights are trained on CelebAMask-HQ; dataset and derived annotations are non-commercial research only. Do not redistribute/use commercially without separate rights. |
+| Face restoration | GFPGAN | Practical blind face restoration; Apache-2.0 project license | README lists third-party components under differing terms, including non-commercial StyleGAN2-related components. Not safe to bundle blindly. |
+| Face restoration | CodeFormer | Codebook transformer; fidelity control parameter | Upstream NTU S-Lab License 1.0; legal review required before commercial redistribution. |
+| Inpainting | OpenCV Telea / Navier-Stokes | Lightweight local CPU operation; no model download | Best for small defects, not large semantic reconstruction. |
+| Skin smoothing | Edge-aware low-frequency smoothing + high-frequency recombination | Deterministic, controllable, preserves fine texture | Heuristic skin masks are not robust enough for final professional quality; dense parser is the planned upgrade. |
+
+## Selected staged design
+
+1. Ship deterministic CPU retouching and manual spot healing as a transparent baseline.
+2. Add MediaPipe landmarks to protect eyes, eyebrows and lips geometrically.
+3. Add a face parser only after model-card, training-data and weight redistribution rights are cleared. Prefer an independently trained permissively licensed parser.
+4. Integrate optional ONNX Runtime sessions with CPU as guaranteed fallback and CUDA provider only when available.
+5. Offer GFPGAN/CodeFormer-like restoration as an explicit opt-in effect with an identity/fidelity control only after a complete dependency and weight license audit.
+
+## Research references
+
+- MediaPipe Face Landmarker: https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker
+- BiSeNet/SegFormer face parsing implementation and model notes: https://github.com/yakhyo/face-parsing
+- CelebAMask-HQ dataset terms: https://github.com/switchablenorms/CelebAMask-HQ
+- GFPGAN paper implementation and license notes: https://github.com/TencentARC/GFPGAN
+- GFPGAN paper: Wang et al., *Towards Real-World Blind Face Restoration with Generative Facial Prior*, CVPR 2021.
+- CodeFormer: Zhou et al., *Towards Robust Blind Face Restoration with Codebook Lookup Transformer*, NeurIPS 2022; https://github.com/sczhou/CodeFormer
+
+## Quality protocol still required
+
+Before calling the retouching professional-grade, build a consented evaluation set stratified by skin tone, age, gender presentation, makeup, lighting, image resolution, facial hair and pose. Track face-mask precision/recall, protected-feature leakage, texture retention, edge halos, identity similarity and blinded human preference. Report CPU/GPU latency and peak memory by image dimensions. Synthetic unit tests cannot substitute for this visual benchmark.
