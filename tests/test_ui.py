@@ -56,3 +56,36 @@ def test_thumbnail_and_spot_healing_are_connected_to_ui():
     assert np.array_equal(window.result, before)
     window.close()
     app.processEvents()
+
+
+def test_editor_tools_are_wired_for_auto_retouch_mask_and_brush():
+    import numpy as np
+    from PySide6.QtCore import Qt
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    image = np.full((80, 100, 3), 140, dtype=np.uint8)
+    window.original = image.copy()
+    window.result = image.copy()
+    window._retouch_base = image.copy()
+
+    assert not any(
+        isinstance(child, __import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton)
+        and child.text() == "Применить ретушь"
+        for child in window.findChildren(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton)
+    )
+    window._schedule_retouch()
+    assert window._retouch_timer.isActive()
+    window._toggle_mask(True)
+    assert window._mask_enabled
+    assert window.view._mask_item.isVisible()
+    window._brush_size_changed(24)
+    assert window.view.brush_radius == 24
+    window._set_spot_mode(True)
+    assert window.view.spot_mode
+    window.view.set_pan_mode(True)
+    assert window.view.pan_mode
+    window.view.set_pan_mode(False)
+    window._retouch_timer.stop()
+    window.close()
+    app.processEvents()
