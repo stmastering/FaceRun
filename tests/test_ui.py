@@ -32,3 +32,27 @@ def test_reads_image_from_unicode_path(tmp_path):
     assert loaded is not None
     assert loaded.shape == image.shape
     assert np.array_equal(loaded, image)
+
+
+def test_thumbnail_and_spot_healing_are_connected_to_ui():
+    import numpy as np
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    image = np.full((96, 96, 3), 120, dtype=np.uint8)
+    window.original = image.copy()
+    window.result = image.copy()
+    window._add_thumbnail("portrait-test.png", image)
+    assert window.filmstrip.count() == 1
+    assert not window.filmstrip.item(0).icon().isNull()
+
+    window._set_spot_mode(True)
+    assert window.view.spot_mode
+    before = window.result.copy()
+    window._heal_at(48, 48)
+    assert len(window._history) == 1
+    assert window.result.shape == before.shape
+    window.undo()
+    assert np.array_equal(window.result, before)
+    window.close()
+    app.processEvents()
