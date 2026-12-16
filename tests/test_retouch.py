@@ -77,8 +77,12 @@ def test_feature_protection_mask_handles_missing_or_invalid_landmarks():
 def test_feature_protection_preserves_masked_pixels():
     from facerun.core.retouch import retouch_image
 
-    image = np.full((96, 96, 3), 120, dtype=np.uint8)
-    image[30:66, 30:66] = 180
+    rng = np.random.default_rng(42)
+    # Skin-like YCrCb chroma with fine texture that bilateral smoothing can reduce.
+    image = np.full((96, 96, 3), (100, 130, 180), dtype=np.uint8)
+    texture = rng.integers(-18, 19, (36, 36, 1), dtype=np.int16)
+    patch = np.clip(np.array((100, 130, 180), dtype=np.int16) + texture, 0, 255).astype(np.uint8)
+    image[30:66, 30:66] = patch
     protect = np.zeros((96, 96), dtype=np.uint8)
     protect[30:66, 30:66] = 255
     settings = RetouchSettings(1.0, 0.0, 0.0)
