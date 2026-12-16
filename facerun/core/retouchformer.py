@@ -21,10 +21,11 @@ def bundled_model_paths() -> tuple[Path, Path]:
     )
 
 class RetouchFormerEngine:
-    """Optional adapter for the upstream RetouchFormer inference model.
+    """Inference adapter for the bundled upstream RetouchFormer model.
 
-    The upstream source tree and checkpoint are supplied by the user. The
-    checkpoint is never downloaded or executed automatically.
+    The build stages the upstream inference modules and official checkpoint
+    into the application bundle. Source runs can prepare the same assets with
+    scripts/prepare_models.py.
     """
 
     INPUT_SIZE = 512
