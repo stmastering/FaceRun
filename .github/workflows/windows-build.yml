@@ -20,6 +20,20 @@ jobs:
           pip install -e ".[build]"
       - name: Build standalone application
         run: pyinstaller packaging/facerun.spec --noconfirm
+      - name: Smoke-test packaged executable
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "dist/FaceRun.exe" -PassThru
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 1
+            $process.Refresh()
+          }
+          if ($process.HasExited) {
+            throw "FaceRun.exe exited during startup with code $($process.ExitCode)"
+          }
+          Stop-Process -Id $process.Id -Force
+          Write-Host "FaceRun.exe stayed running for the startup smoke test."
       - uses: actions/upload-artifact@v4
         with:
           name: FaceRun-Windows-x64
