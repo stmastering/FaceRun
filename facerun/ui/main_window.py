@@ -408,7 +408,6 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Последнее изменение отменено")
 
     def redo(self):
-        self._retouch_timer.stop()
         self._request_id += 1
         if self._redo_history and self.result is not None:
             self._history.append(self.result.copy())
