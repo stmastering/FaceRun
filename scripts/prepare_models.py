@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 from pathlib import Path
@@ -13,7 +14,8 @@ CHECKPOINT = MODEL_DIR / "gen_best.pth"
 SOURCE_REPO = "https://github.com/Davidcoach/RetouchFormer_AAAI_24.git"
 SOURCE_COMMIT = "1a40a2eb594cadb33de2ca812d020f62e496df3c"
 WEIGHT_REPO = "Davidscut/RetouchFormer"
-WEIGHT_REVISION = "addf956"
+WEIGHT_REVISION = "addf9565f509ee6c6eacc9dd71e9a3899f931829"
+WEIGHT_SHA256 = "b377844b8109cbc936274e34e07db38624d8d84cbb7e6becfdbcea98f4c27805"
 
 
 def main() -> None:
@@ -44,6 +46,14 @@ def main() -> None:
             revision=WEIGHT_REVISION,
         )
         shutil.copy2(downloaded, CHECKPOINT)
+
+    digest = hashlib.sha256()
+    with CHECKPOINT.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != WEIGHT_SHA256:
+        CHECKPOINT.unlink(missing_ok=True)
+        raise ValueError("RetouchFormer checkpoint SHA-256 verification failed.")
 
     required = [
         SOURCE / "model" / "RetouchFormer.py",
