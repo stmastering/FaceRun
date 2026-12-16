@@ -371,6 +371,8 @@ class MainWindow(QMainWindow):
         if self._mask_enabled:
             self._refresh_mask()
         self.statusBar().showMessage(f"{image.shape[1]} × {image.shape[0]} px — колесо: масштаб")
+        if self._protect_features_enabled:
+            self._schedule_retouch()
 
     def _select_film_item(self, item):
         path = item.data(Qt.ItemDataRole.UserRole)
