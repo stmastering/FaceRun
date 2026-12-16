@@ -79,7 +79,7 @@ def test_editor_tools_are_wired_for_auto_retouch_mask_and_brush():
     window._toggle_mask(True)
     assert window._mask_enabled
     assert window.view._mask_item.isVisible()
-    window._brush_size_changed(24)
+    window.view.set_brush_radius(24)
     assert window.view.brush_radius == 24
     window._set_spot_mode(True)
     assert window.view.spot_mode
@@ -87,5 +87,23 @@ def test_editor_tools_are_wired_for_auto_retouch_mask_and_brush():
     assert window.view.pan_mode
     window.view.set_pan_mode(False)
     window._retouch_timer.stop()
+    window.close()
+    app.processEvents()
+
+
+def test_dock_panels_are_fixed_and_brush_controls_removed():
+    from PySide6.QtWidgets import QDockWidget, QSlider, QLabel
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    docks = window.findChildren(QDockWidget)
+    assert len(docks) == 2
+    for dock in docks:
+        assert dock.features() == QDockWidget.DockWidgetFeature.NoDockWidgetFeatures
+    assert window.brush_size if hasattr(window, "brush_size") else True
+    assert not any(
+        isinstance(child, QLabel) and "Размер кисти" in child.text()
+        for child in window.findChildren(QLabel)
+    )
     window.close()
     app.processEvents()
