@@ -11,7 +11,7 @@ requires-python = ">=3.12,<3.13"
 license = { text = "Proprietary project; third-party licenses are documented separately" }
 dependencies = [
   "numpy>=1.26,<3",
-  "opencv-python>=4.9",
+  "opencv-python>=4.9,<5",
   "Pillow>=10.2",
   "PySide6>=6.7",
 ]
