@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from facerun.core.retouch import RetouchSettings, remove_spot, build_skin_mask, build_feature_protection_mask
 from facerun.core.image_io import read_color_image
-from facerun.core.landmarks import MediaPipeLandmarks
+from facerun.core.retouchformer import bundled_model_paths
 from facerun.workers import RetouchWorker, BatchWorker, RetouchFormerWorker
 
 
@@ -184,12 +184,7 @@ class MainWindow(QMainWindow):
         self._request_id = 0
         self._pending_before = None
         self._mask_enabled = False
-        self._landmarker = None
-        self._feature_protection = None
-        self._protect_features_enabled = False
         self._retouchformer_engine = None
-        self._retouchformer_source = None
-        self._retouchformer_checkpoint = None
         self._retouch_timer = QTimer(self)
         self._retouch_timer.setSingleShot(True)
         self._retouch_timer.setInterval(220)
@@ -237,21 +232,6 @@ class MainWindow(QMainWindow):
                 action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
             toolbar.addAction(action)
 
-        self.spot_action = QAction("Удаление прыщей", self)
-        self.spot_action.setCheckable(True)
-        self.spot_action.toggled.connect(self._set_spot_mode)
-        toolbar.addAction(self.spot_action)
-        self.mask_action = QAction("Маска", self)
-        self.mask_action.setCheckable(True)
-        self.mask_action.toggled.connect(self._toggle_mask)
-        toolbar.addAction(self.mask_action)
-        model_action = QAction("Загрузить модель лица", self)
-        model_action.triggered.connect(self._load_landmark_model)
-        toolbar.addAction(model_action)
-        self.protect_action = QAction("Защита глаз/губ", self)
-        self.protect_action.setCheckable(True)
-        self.protect_action.toggled.connect(self._toggle_feature_protection)
-        toolbar.addAction(self.protect_action)
 
         dock = QDockWidget("Ретушь", self)
         dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
@@ -260,22 +240,12 @@ class MainWindow(QMainWindow):
         controls = QVBoxLayout(panel)
         controls.setContentsMargins(10, 8, 10, 8)
         controls.setSpacing(6)
-        controls.addWidget(QLabel("Естественное сглаживание"))
-        self.smooth = self._slider(controls, 28)
-        controls.addWidget(QLabel("Выравнивание тона"))
-        self.tone = self._slider(controls, 12)
-        controls.addWidget(QLabel("Сохранение текстуры"))
-        self.texture = self._slider(controls, 82)
-        for slider in (self.smooth, self.tone, self.texture):
-            slider.valueChanged.connect(self._schedule_retouch)
         controls.addWidget(QLabel("Интенсивность AI-ретуши"))
         self.ai_strength = self._slider(controls, 70)
-        ai_button = QPushButton("AI-ретушь RetouchFormer")
-        ai_button.clicked.connect(self._run_retouchformer)
-        controls.addWidget(ai_button)
-        reset_btn = QPushButton("Сбросить")
-        reset_btn.clicked.connect(self.reset)
-        controls.addWidget(reset_btn)
+        self.ai_button = QPushButton("AI-ретушь")
+        self.ai_button.setMinimumHeight(44)
+        self.ai_button.clicked.connect(self._run_retouchformer)
+        controls.addWidget(self.ai_button)
         controls.addStretch(1)
         dock.setWidget(panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
@@ -358,17 +328,6 @@ class MainWindow(QMainWindow):
         self.original = image
         self.result = image.copy()
         self._retouch_base = image.copy()
-        self._feature_protection = None
-        if self._landmarker is not None:
-            try:
-                faces = self._landmarker.detect(image)
-                if faces:
-                    self._feature_protection = build_feature_protection_mask(image.shape, faces[0])
-                self.statusBar().showMessage(
-                    "Модель лица: черты найдены" if faces else "Модель лица: лицо не найдено"
-                )
-            except Exception as exc:
-                QMessageBox.warning(self, "Модель лица", f"Не удалось определить черты лица: {exc}")
         self._history.clear()
         self._redo_history.clear()
         self._pending_before = None
@@ -466,30 +425,25 @@ class MainWindow(QMainWindow):
             self._workers.remove(worker)
 
     def _run_retouchformer(self):
-        if self.result is None:
+        if self.original is None:
             self.statusBar().showMessage("Сначала откройте фотографию")
             return
-        if self._retouchformer_source is None:
-            source = QFileDialog.getExistingDirectory(
-                self, "Выберите папку исходников RetouchFormer_AAAI_24"
+        source, checkpoint = bundled_model_paths()
+        if not source.is_dir() or not checkpoint.is_file():
+            QMessageBox.critical(
+                self, "AI-модель не найдена",
+                "В этой сборке отсутствуют файлы RetouchFormer. "
+                "Переустановите FaceRun или скачайте полную AI-сборку."
             )
-            if not source:
-                return
-            checkpoint, _ = QFileDialog.getOpenFileName(
-                self, "Выберите веса RetouchFormer (gen_best.pth)", "",
-                "PyTorch checkpoint (*.pth *.pt)"
-            )
-            if not checkpoint:
-                return
-            self._retouchformer_source = source
-            self._retouchformer_checkpoint = checkpoint
+            return
         self._retouch_timer.stop()
         self._request_id += 1
         request_id = self._request_id
+        self.ai_button.setEnabled(False)
+        self.ai_button.setText("AI обрабатывает…")
         worker = RetouchFormerWorker(
-            self.result.copy(), self._retouchformer_source,
-            self._retouchformer_checkpoint, self.ai_strength.value() / 100,
-            engine=self._retouchformer_engine
+            self.original.copy(), str(source), str(checkpoint),
+            self.ai_strength.value() / 100, engine=self._retouchformer_engine
         )
         worker.signals.finished.connect(
             lambda payload, rid=request_id: self._on_retouchformer_result(payload, rid)
@@ -502,14 +456,18 @@ class MainWindow(QMainWindow):
         worker.signals.error.connect(lambda _message, w=worker: self._discard_worker(w))
         self.pool.start(worker)
         self.statusBar().showMessage(
-            "Загрузка RetouchFormer и обработка… Первый запуск может занять несколько минут."
+            "RetouchFormer: AI-ретушь выполняется. Первый запуск может занять несколько минут."
         )
 
     def _on_retouchformer_result(self, payload, request_id):
         image, engine = payload
-        self._retouchformer_engine = engine
         if request_id != self._request_id:
+            self.ai_button.setEnabled(True)
+            self.ai_button.setText("AI-ретушь")
             return
+        self._retouchformer_engine = engine
+        self.ai_button.setEnabled(True)
+        self.ai_button.setText("AI-ретушь")
         if self.result is not None:
             self._history.append(self.result.copy())
         self._redo_history.clear()
@@ -526,6 +484,8 @@ class MainWindow(QMainWindow):
 
     def _on_retouchformer_error(self, message, request_id):
         if request_id == self._request_id:
+            self.ai_button.setEnabled(True)
+            self.ai_button.setText("AI-ретушь")
             QMessageBox.critical(
                 self, "Ошибка RetouchFormer",
                 f"Не удалось выполнить AI-ретушь. Проверьте PyTorch, исходники модели и файл весов.\\n\\n{message}"
