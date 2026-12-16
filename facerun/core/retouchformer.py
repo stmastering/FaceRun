@@ -35,7 +35,7 @@ class RetouchFormerEngine:
         except ImportError as exc:
             raise RuntimeError(
                 "Для RetouchFormer нужен PyTorch. Установите зависимости FaceRun "
-                "командой: pip install -e ".[retouchformer]""
+                'командой: pip install -e ".[retouchformer]"'
             ) from exc
 
         self.torch = torch
