@@ -16,8 +16,9 @@ from PySide6.QtWidgets import (
     QGraphicsPixmapItem, QAbstractItemView
 )
 
-from facerun.core.retouch import RetouchSettings, remove_spot, build_skin_mask
+from facerun.core.retouch import RetouchSettings, remove_spot, build_skin_mask, build_feature_protection_mask
 from facerun.core.image_io import read_color_image
+from facerun.core.landmarks import MediaPipeLandmarks
 from facerun.workers import RetouchWorker, BatchWorker
 
 
@@ -183,6 +184,9 @@ class MainWindow(QMainWindow):
         self._request_id = 0
         self._pending_before = None
         self._mask_enabled = False
+        self._landmarker = None
+        self._feature_protection = None
+        self._protect_features_enabled = False
         self._retouch_timer = QTimer(self)
         self._retouch_timer.setSingleShot(True)
         self._retouch_timer.setInterval(220)
@@ -238,6 +242,13 @@ class MainWindow(QMainWindow):
         self.mask_action.setCheckable(True)
         self.mask_action.toggled.connect(self._toggle_mask)
         toolbar.addAction(self.mask_action)
+        model_action = QAction("Загрузить модель лица", self)
+        model_action.triggered.connect(self._load_landmark_model)
+        toolbar.addAction(model_action)
+        self.protect_action = QAction("Защита глаз/губ", self)
+        self.protect_action.setCheckable(True)
+        self.protect_action.toggled.connect(self._toggle_feature_protection)
+        toolbar.addAction(self.protect_action)
 
         dock = QDockWidget("Ретушь", self)
         dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
@@ -339,6 +350,17 @@ class MainWindow(QMainWindow):
         self.original = image
         self.result = image.copy()
         self._retouch_base = image.copy()
+        self._feature_protection = None
+        if self._landmarker is not None:
+            try:
+                faces = self._landmarker.detect(image)
+                if faces:
+                    self._feature_protection = build_feature_protection_mask(image.shape, faces[0])
+                self.statusBar().showMessage(
+                    "Модель лица: черты найдены" if faces else "Модель лица: лицо не найдено"
+                )
+            except Exception as exc:
+                QMessageBox.warning(self, "Модель лица", f"Не удалось определить черты лица: {exc}")
         self._history.clear()
         self._redo_history.clear()
         self._pending_before = None
@@ -394,7 +416,10 @@ class MainWindow(QMainWindow):
             return
         self._request_id += 1
         request_id = self._request_id
-        worker = RetouchWorker(self._retouch_base.copy(), self._settings())
+        worker = RetouchWorker(
+            self._retouch_base.copy(), self._settings(),
+            self._feature_protection if self._protect_features_enabled else None
+        )
         worker.signals.finished.connect(
             lambda image, rid=request_id: self._on_auto_result(image, rid)
         )
@@ -429,6 +454,68 @@ class MainWindow(QMainWindow):
     def _discard_worker(self, worker):
         if worker in self._workers:
             self._workers.remove(worker)
+
+    def _load_landmark_model(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выберите модель MediaPipe Face Landmarker", "",
+            "MediaPipe task model (*.task)"
+        )
+        if not path:
+            return
+        try:
+            new_landmarker = MediaPipeLandmarks(path)
+            old_landmarker = self._landmarker
+            self._landmarker = new_landmarker
+            if old_landmarker is not None:
+                old_landmarker.close()
+            self._feature_protection = None
+            if self.original is not None:
+                faces = self._landmarker.detect(self.original)
+                if faces:
+                    self._feature_protection = build_feature_protection_mask(
+                        self.original.shape, faces[0]
+                    )
+            self.statusBar().showMessage(
+                "Модель лица загружена" if self._feature_protection is not None
+                else "Модель загружена; лицо на текущем фото не найдено"
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Модель лица", str(exc))
+
+    def _toggle_feature_protection(self, enabled):
+        self._protect_features_enabled = enabled
+        if enabled and self._landmarker is None:
+            self.protect_action.blockSignals(True)
+            self.protect_action.setChecked(False)
+            self.protect_action.blockSignals(False)
+            self._protect_features_enabled = False
+            QMessageBox.information(
+                self, "Защита черт лица",
+                "Сначала загрузите файл модели MediaPipe Face Landmarker (.task)."
+            )
+            return
+        if enabled and self.original is not None and self._feature_protection is None:
+            try:
+                faces = self._landmarker.detect(self.original)
+                if faces:
+                    self._feature_protection = build_feature_protection_mask(
+                        self.original.shape, faces[0]
+                    )
+            except Exception as exc:
+                QMessageBox.warning(self, "Защита черт лица", str(exc))
+                self.protect_action.setChecked(False)
+                self._protect_features_enabled = False
+                return
+        if enabled and self._feature_protection is None:
+            self.statusBar().showMessage("Лицо не найдено: защита черт лица не активирована")
+            self.protect_action.setChecked(False)
+            self._protect_features_enabled = False
+            return
+        self._schedule_retouch()
+        self.statusBar().showMessage(
+            "Защита глаз, бровей и губ включена" if enabled
+            else "Защита черт лица выключена"
+        )
 
     def _toggle_mask(self, enabled):
         self._mask_enabled = enabled
