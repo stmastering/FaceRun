@@ -18,6 +18,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[build]"
+          pip install torch==2.2.2 torchvision==0.17.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install huggingface_hub==0.24.5
+      - name: Prepare bundled AI model and weights
+        run: python scripts/prepare_models.py
       - name: Build standalone application
         run: pyinstaller packaging/facerun.spec --noconfirm
       - name: Smoke-test packaged executable
@@ -36,7 +40,7 @@ jobs:
           Write-Host "FaceRun.exe stayed running for the startup smoke test."
       - uses: actions/upload-artifact@v4
         with:
-          name: FaceRun-Windows-x64
+          name: FaceRun-Windows-x64-AI
           path: dist/FaceRun.exe
           if-no-files-found: error
           retention-days: 14
