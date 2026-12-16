@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QPushButton, QDockWidget, QListWidget, QMessageBox, QToolBar, QStatusBar
 )
 from facerun.core.retouch import RetouchSettings
+from facerun.core.image_io import read_color_image
 from facerun.workers import RetouchWorker, BatchWorker
 
 
@@ -133,9 +134,19 @@ class MainWindow(QMainWindow):
     def load_path(self, path):
         if not path:
             return
-        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        try:
+            image = read_color_image(path)
+        except (OSError, ValueError, cv2.error) as exc:
+            QMessageBox.warning(
+                self, "FaceRun",
+                f"Не удалось прочитать файл:\\n{path}\\n\\nПричина: {exc}"
+            )
+            return
         if image is None:
-            QMessageBox.warning(self, "FaceRun", "Не удалось открыть изображение.")
+            QMessageBox.warning(
+                self, "FaceRun",
+                f"Не удалось декодировать изображение. Проверьте формат и целостность файла:\\n{path}"
+            )
             return
         self.current_path = Path(path)
         self.original = image
