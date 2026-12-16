@@ -92,7 +92,7 @@ def test_editor_tools_are_wired_for_auto_retouch_mask_and_brush():
 
 
 def test_dock_panels_are_fixed_and_brush_controls_removed():
-    from PySide6.QtWidgets import QDockWidget, QSlider, QLabel
+    from PySide6.QtWidgets import QDockWidget, QLabel
 
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
@@ -100,7 +100,6 @@ def test_dock_panels_are_fixed_and_brush_controls_removed():
     assert len(docks) == 2
     for dock in docks:
         assert dock.features() == QDockWidget.DockWidgetFeature.NoDockWidgetFeatures
-    assert window.brush_size if hasattr(window, "brush_size") else True
     assert not any(
         isinstance(child, QLabel) and "Размер кисти" in child.text()
         for child in window.findChildren(QLabel)
