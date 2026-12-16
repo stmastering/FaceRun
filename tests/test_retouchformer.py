@@ -34,3 +34,11 @@ def test_retouchformer_requires_model_source_and_checkpoint(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="RetouchFormer"):
         RetouchFormerEngine(tmp_path, tmp_path / "missing.pth")
+
+
+def test_bundled_model_paths_are_stable():
+    from facerun.core.retouchformer import bundled_model_paths
+
+    source, checkpoint = bundled_model_paths()
+    assert source.name == "RetouchFormer_AAAI_24"
+    assert checkpoint.name == "gen_best.pth"
