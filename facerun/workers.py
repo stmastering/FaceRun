@@ -5,6 +5,7 @@ import cv2
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 import numpy as np
 from facerun.core.retouch import RetouchSettings, retouch_image
+from facerun.core.image_io import read_color_image
 
 
 class WorkerSignals(QObject):
@@ -42,7 +43,7 @@ class BatchWorker(QRunnable):
             self.output_dir.mkdir(parents=True, exist_ok=True)
             written = []
             for source in self.paths:
-                image = cv2.imread(source, cv2.IMREAD_COLOR)
+                image = read_color_image(source)
                 if image is None:
                     continue
                 result = retouch_image(image, self.settings)
