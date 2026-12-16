@@ -66,7 +66,51 @@ def build_skin_mask(bgr: np.ndarray) -> np.ndarray:
     return np.clip(cv2.GaussianBlur(skin, (0, 0), 1.5) * 255.0, 0, 255).astype(np.uint8)
 
 
-def retouch_image(bgr: np.ndarray, settings: RetouchSettings) -> np.ndarray:
+def build_feature_protection_mask(
+    image_shape: tuple[int, ...], landmarks: np.ndarray | None
+) -> np.ndarray:
+    """Return a 0..255 mask protecting eyes, eyebrows and lips from skin smoothing.
+
+    Landmark indices follow the MediaPipe Face Landmarker 478-point topology.
+    The mask is intentionally conservative and softly dilated around features.
+    """
+    h, w = image_shape[:2]
+    protected = np.zeros((h, w), dtype=np.uint8)
+    if landmarks is None:
+        return protected
+    points = np.asarray(landmarks)
+    if points.ndim != 2 or points.shape[0] < 468 or points.shape[1] < 2:
+        return protected
+    points = np.rint(points[:, :2]).astype(np.int32)
+    points[:, 0] = np.clip(points[:, 0], 0, w - 1)
+    points[:, 1] = np.clip(points[:, 1], 0, h - 1)
+    contours = (
+        # Left and right eye contours, including eyelid edges.
+        (33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7),
+        (362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382),
+        # Eyebrow regions.
+        (70, 63, 105, 66, 107, 55, 65, 52, 53, 46),
+        (300, 293, 334, 296, 336, 285, 295, 282, 283, 276),
+        # Outer and inner lip boundaries.
+        (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 308,
+         324, 318, 402, 317, 14, 87, 178, 88, 95, 78),
+    )
+    for indices in contours:
+        polygon = points[np.asarray(indices, dtype=np.int32)]
+        cv2.fillPoly(protected, [polygon], 255, lineType=cv2.LINE_AA)
+    # A small safety margin protects eyelid/lip edges from soft-mask spill.
+    radius = max(2, int(round(min(h, w) * 0.006)))
+    kernel = cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1)
+    )
+    protected = cv2.dilate(protected, kernel)
+    return cv2.GaussianBlur(protected, (0, 0), max(1.0, radius * 0.35))
+
+
+def retouch_image(
+    bgr: np.ndarray, settings: RetouchSettings,
+    feature_protection: np.ndarray | None = None
+) -> np.ndarray:
     """Subtle skin smoothing with high-frequency texture recombination.
 
     Input/output are uint8 BGR arrays. The original array is never modified.
@@ -96,7 +140,13 @@ def retouch_image(bgr: np.ndarray, settings: RetouchSettings) -> np.ndarray:
                              local, 0.10 * s.tone_evening, 0)
         toned = cv2.cvtColor(cv2.merge((l2, a, bb)), cv2.COLOR_LAB2BGR).astype(np.float32) / 255.0
         candidate = candidate * (1.0 - 0.12 * s.tone_evening) + toned * (0.12 * s.tone_evening)
-    alpha = np.clip(mask * s.smoothing * 0.82, 0.0, 0.82)[..., None]
+    alpha = np.clip(mask * s.smoothing * 0.82, 0.0, 0.82)
+    if feature_protection is not None:
+        if feature_protection.shape != bgr.shape[:2]:
+            raise ValueError("Feature-protection mask must match image dimensions")
+        protection = np.clip(feature_protection.astype(np.float32) / 255.0, 0.0, 1.0)
+        alpha *= 1.0 - protection
+    alpha = alpha[..., None]
     out = src * (1.0 - alpha) + candidate * alpha
     return np.clip(out * 255.0, 0, 255).astype(np.uint8)
 
