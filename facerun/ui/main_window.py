@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from facerun.core.retouch import RetouchSettings, remove_spot, build_skin_mask, build_feature_protection_mask
 from facerun.core.image_io import read_color_image
 from facerun.core.landmarks import MediaPipeLandmarks
-from facerun.workers import RetouchWorker, BatchWorker
+from facerun.workers import RetouchWorker, BatchWorker, RetouchFormerWorker
 
 
 class ImageView(QGraphicsView):
@@ -187,6 +187,9 @@ class MainWindow(QMainWindow):
         self._landmarker = None
         self._feature_protection = None
         self._protect_features_enabled = False
+        self._retouchformer_engine = None
+        self._retouchformer_source = None
+        self._retouchformer_checkpoint = None
         self._retouch_timer = QTimer(self)
         self._retouch_timer.setSingleShot(True)
         self._retouch_timer.setInterval(220)
@@ -265,6 +268,11 @@ class MainWindow(QMainWindow):
         self.texture = self._slider(controls, 82)
         for slider in (self.smooth, self.tone, self.texture):
             slider.valueChanged.connect(self._schedule_retouch)
+        controls.addWidget(QLabel("Интенсивность AI-ретуши"))
+        self.ai_strength = self._slider(controls, 70)
+        ai_button = QPushButton("AI-ретушь RetouchFormer")
+        ai_button.clicked.connect(self._run_retouchformer)
+        controls.addWidget(ai_button)
         reset_btn = QPushButton("Сбросить")
         reset_btn.clicked.connect(self.reset)
         controls.addWidget(reset_btn)
@@ -456,6 +464,72 @@ class MainWindow(QMainWindow):
     def _discard_worker(self, worker):
         if worker in self._workers:
             self._workers.remove(worker)
+
+    def _run_retouchformer(self):
+        if self.result is None:
+            self.statusBar().showMessage("Сначала откройте фотографию")
+            return
+        if self._retouchformer_source is None:
+            source = QFileDialog.getExistingDirectory(
+                self, "Выберите папку исходников RetouchFormer_AAAI_24"
+            )
+            if not source:
+                return
+            checkpoint, _ = QFileDialog.getOpenFileName(
+                self, "Выберите веса RetouchFormer (gen_best.pth)", "",
+                "PyTorch checkpoint (*.pth *.pt)"
+            )
+            if not checkpoint:
+                return
+            self._retouchformer_source = source
+            self._retouchformer_checkpoint = checkpoint
+        self._retouch_timer.stop()
+        self._request_id += 1
+        request_id = self._request_id
+        worker = RetouchFormerWorker(
+            self.result.copy(), self._retouchformer_source,
+            self._retouchformer_checkpoint, self.ai_strength.value() / 100,
+            engine=self._retouchformer_engine
+        )
+        worker.signals.finished.connect(
+            lambda payload, rid=request_id: self._on_retouchformer_result(payload, rid)
+        )
+        worker.signals.error.connect(
+            lambda message, rid=request_id: self._on_retouchformer_error(message, rid)
+        )
+        self._workers.append(worker)
+        worker.signals.finished.connect(lambda _payload, w=worker: self._discard_worker(w))
+        worker.signals.error.connect(lambda _message, w=worker: self._discard_worker(w))
+        self.pool.start(worker)
+        self.statusBar().showMessage(
+            "Загрузка RetouchFormer и обработка… Первый запуск может занять несколько минут."
+        )
+
+    def _on_retouchformer_result(self, payload, request_id):
+        image, engine = payload
+        self._retouchformer_engine = engine
+        if request_id != self._request_id:
+            return
+        if self.result is not None:
+            self._history.append(self.result.copy())
+        self._redo_history.clear()
+        self.result = image
+        self._retouch_base = image.copy()
+        self._pending_before = None
+        self._showing_original = False
+        self.view.set_image(image, fit=False)
+        if self._mask_enabled:
+            self._refresh_mask()
+        self.statusBar().showMessage(
+            "RetouchFormer завершил обработку. Ctrl+Z — отменить."
+        )
+
+    def _on_retouchformer_error(self, message, request_id):
+        if request_id == self._request_id:
+            QMessageBox.critical(
+                self, "Ошибка RetouchFormer",
+                f"Не удалось выполнить AI-ретушь. Проверьте PyTorch, исходники модели и файл весов.\\n\\n{message}"
+            )
 
     def _load_landmark_model(self):
         path, _ = QFileDialog.getOpenFileName(
