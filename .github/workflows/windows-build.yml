@@ -22,7 +22,7 @@ jobs:
           pip install huggingface_hub==0.24.5 einops==0.8.0
       - name: Prepare bundled AI model and weights
         run: python scripts/prepare_models.py
-      - name: Build standalone application
+      - name: Verify RetouchFormer checkpoint loads\n        run: python scripts/smoke_test_retouchformer.py\n      - name: Build standalone application
         run: pyinstaller packaging/facerun.spec --noconfirm
       - name: Smoke-test packaged executable
         shell: pwsh
