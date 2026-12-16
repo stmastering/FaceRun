@@ -14,7 +14,7 @@ FaceRun treats FaceApp as a quality and workflow benchmark, not as evidence of i
 | Skin smoothing | Edge-aware low-frequency smoothing + high-frequency recombination | Deterministic, controllable, preserves fine texture | Heuristic skin masks are not robust enough for final professional quality; dense parser is the planned upgrade. |
 
 
-| Face retouching | RetouchFormer (AAAI 2024) | Learns imperfection localization and soft inpainting with clean-face priors; a public 690 MB checkpoint is available | Upstream inference code assumes a 512×512 face input and its source repository does not expose a clear license file. Hugging Face model card labels the checkpoint MIT, but that does not license upstream source or all dependencies. Keep it external and optional pending compatibility and license review. |
+| Face retouching | RetouchFormer (AAAI 2024) | Learns imperfection localization and soft inpainting with clean-face priors; official 690 MB checkpoint | Integrated into the Windows x64 AI build with CPU PyTorch. The checkpoint model card declares MIT; upstream source has no clear LICENSE file, so redistribution rights remain unresolved. See THIRD_PARTY_NOTICES.md. |
 
 ## Selected staged design
 
@@ -22,7 +22,7 @@ FaceRun treats FaceApp as a quality and workflow benchmark, not as evidence of i
 2. Add MediaPipe landmarks to protect eyes, eyebrows and lips geometrically.
 3. Add a face parser only after model-card, training-data and weight redistribution rights are cleared. Prefer an independently trained permissively licensed parser.
 4. Integrate optional ONNX Runtime sessions with CPU as guaranteed fallback and CUDA provider only when available.
-5. Evaluate RetouchFormer as an optional portrait-retouch engine. FaceRun has an experimental adapter that loads the upstream source tree and checkpoint supplied by the user; do not bundle either until source/dependency licensing and Windows runtime compatibility are verified.\n6. Offer GFPGAN/CodeFormer-like restoration as an explicit opt-in effect with an identity/fidelity control only after a complete dependency and weight license audit.
+5. RetouchFormer is the integrated AI retouch engine. Windows builds stage a pinned upstream source snapshot and the official Hugging Face checkpoint, bundle CPU PyTorch, and run a checkpoint-load smoke test. Do not publicly/commercially redistribute until upstream source licensing is clarified.\n6. Offer GFPGAN/CodeFormer-like restoration as an explicit opt-in effect with an identity/fidelity control only after a complete dependency and weight license audit.
 
 ## Research references
 
@@ -43,5 +43,5 @@ Before calling the retouching professional-grade, build a consented evaluation s
 - Public checkpoint: https://huggingface.co/Davidscut/RetouchFormer
 - The Hugging Face model card labels the 690 MB checkpoint as MIT. The official GitHub source repository currently has no clearly surfaced LICENSE file; treat source-code redistribution as unresolved.
 - The upstream inference model instantiates GPEN encoder/decoder blocks with a hard-coded `device="cuda"` argument. Its fused activation and upfirdn operators contain PyTorch fallbacks outside Linux CUDA, but actual Windows CPU/CUDA execution still requires testing.
-- The standard FaceRun executable excludes PyTorch and does not bundle upstream code or weights. The initial adapter is for a Python source installation with the optional `retouchformer` extra.
+- The Windows x64 AI executable bundles CPU-only PyTorch, the upstream inference modules and gen_best.pth. Model preparation is automated by scripts/prepare_models.py.
 - FaceRun preprocesses each input into a reflected 512×512 square while preserving aspect ratio, then maps the output back to the original dimensions. This is a practical integration assumption, not a reproduction of the authors' training/evaluation pipeline; visually validate it before production use.
