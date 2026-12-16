@@ -170,7 +170,6 @@ class MainWindow(QMainWindow):
         film = QDockWidget("Фотолента", self)
         self.filmstrip = QListWidget()
         self.filmstrip.setViewMode(QListWidget.ViewMode.IconMode)
-        self.filmstrip.setFlow(QListView.Flow.LeftToRight) if False else None
         self.filmstrip.setWrapping(False)
         self.filmstrip.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.filmstrip.setMovement(QListWidget.Movement.Static)
@@ -211,6 +210,11 @@ class MainWindow(QMainWindow):
             self.load_path(path)
 
     def _add_thumbnail(self, path: str, image: np.ndarray):
+        for index in range(self.filmstrip.count()):
+            existing = self.filmstrip.item(index)
+            if existing.data(Qt.ItemDataRole.UserRole) == path:
+                self.filmstrip.setCurrentItem(existing)
+                return
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         h, w = rgb.shape[:2]
         thumb = QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
