@@ -24,6 +24,10 @@ def main() -> None:
         subprocess.run(["git", "clone", "--filter=blob:none", SOURCE_REPO, str(SOURCE)], check=True)
         subprocess.run(["git", "-C", str(SOURCE), "checkout", SOURCE_COMMIT], check=True)
 
+    # Make the upstream folders regular packages for PyInstaller dynamic imports.
+    (SOURCE / "model" / "__init__.py").touch(exist_ok=True)
+    (SOURCE / "model" / "modules" / "__init__.py").touch(exist_ok=True)
+
     # These imports are unused upstream and drag tkinter into a headless runtime.
     for source_file, unused_import in (
         (SOURCE / "model" / "RetouchFormer.py", "from turtle import st\\n"),
