@@ -5,13 +5,13 @@ FaceRun is a local-first Windows portrait retouching workstation. It is an indep
 ## Current status
 
 The repository starts with a working, modular desktop prototype:
-- PySide6 desktop UI with image loading, zoom-to-fit, before/after preview, undo/redo, batch export and JPEG/PNG/TIFF output.
+- PySide6 desktop UI with visible photo thumbnails, cursor-anchored mouse-wheel zoom, fit-to-window, before/after preview, undo/redo, batch export and JPEG/PNG/TIFF output.
 - Background processing via Qt worker threads.
 - Non-destructive source handling: edits are derived from the loaded original and exports always write to a new path.
-- OpenCV skin-aware retouching with conservative chroma-based skin estimation, face-region constraint, edge-aware bilateral base/detail recombination and a local inpainting processing primitive.
+- OpenCV skin-aware retouching with conservative chroma-based skin estimation, face-region constraint, edge-aware bilateral base/detail recombination and an interactive spot-healing brush using local inpainting.
 - Optional MediaPipe Face Landmarker and ONNX Runtime integration points; model files are never silently downloaded.
 
-This is a foundation, not a claim of parity with commercial mobile retouching. The inpainting primitive is not yet exposed as an interactive canvas brush. Dense face parsing and learned restoration require separately licensed model assets and validation on a representative portrait benchmark.
+This is a foundation, not a claim of parity with commercial mobile retouching. The interactive spot-healing brush and basic canvas navigation are implemented; dense face parsing and learned restoration still require separately licensed model assets and validation on a representative portrait benchmark.
 
 ## Stack
 
