@@ -416,17 +416,6 @@ class MainWindow(QMainWindow):
             self.view.set_image(self.result, fit=False)
             self.statusBar().showMessage("Изменение восстановлено")
 
-    def reset(self):
-        if self.original is not None:
-            self._retouch_timer.stop()
-            self._request_id += 1
-            if self.result is not None:
-                self._history.append(self.result.copy())
-                self._redo_history.clear()
-            self.result = self.original.copy()
-            self._showing_original = False
-            self.view.set_image(self.original, fit=False)
-
     def export_image(self):
         if self.result is None:
             self.statusBar().showMessage("Сначала откройте фотографию")
