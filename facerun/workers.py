@@ -14,16 +14,22 @@ class WorkerSignals(QObject):
 
 
 class RetouchWorker(QRunnable):
-    def __init__(self, image: np.ndarray, settings: RetouchSettings):
+    def __init__(
+        self, image: np.ndarray, settings: RetouchSettings,
+        feature_protection: np.ndarray | None = None
+    ):
         super().__init__()
         self.image = image.copy()
         self.settings = settings
+        self.feature_protection = (
+            feature_protection.copy() if feature_protection is not None else None
+        )
         self.signals = WorkerSignals()
 
     @Slot()
     def run(self) -> None:
         try:
-            self.signals.finished.emit(retouch_image(self.image, self.settings))
+            self.signals.finished.emit(retouch_image(self.image, self.settings, self.feature_protection))
         except Exception as exc:
             self.signals.error.emit(str(exc))
 
