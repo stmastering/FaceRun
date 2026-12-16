@@ -115,7 +115,7 @@ class ImageView(QGraphicsView):
         painter.setFont(QFont("Segoe UI", 9))
         painter.drawText(radius * 2 + 12, radius + 8, "Зона удаления")
         painter.end()
-        self.viewport().setCursor(QCursor(pix, 4, 4))
+        self.viewport().setCursor(QCursor(pix, center.x(), center.y()))
 
     def wheelEvent(self, event):
         delta = event.angleDelta().y()
@@ -351,6 +351,8 @@ class MainWindow(QMainWindow):
         self._showing_original = False
         self.view.set_image(image, fit=True)
         self._add_thumbnail(str(path), image)
+        if self._mask_enabled:
+            self._refresh_mask()
         self.statusBar().showMessage(f"{image.shape[1]} × {image.shape[0]} px — колесо: масштаб")
 
     def _select_film_item(self, item):
