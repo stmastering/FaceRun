@@ -23,12 +23,17 @@ def _face_roi_mask(bgr: np.ndarray) -> np.ndarray:
     """Conservative oval ROI around the largest frontal face; full-frame fallback."""
     h, w = bgr.shape[:2]
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     mask = np.zeros((h, w), np.uint8)
-    # Keep the retouch pipeline usable if a reduced OpenCV build omits objdetect.
-    if not hasattr(cv2, "CascadeClassifier"):
+    # Keep the retouch pipeline usable if a reduced OpenCV build omits objdetect
+    # or the bundled Haar cascade data.
+    if (
+        not hasattr(cv2, "CascadeClassifier")
+        or not hasattr(cv2, "data")
+        or not hasattr(cv2.data, "haarcascades")
+    ):
         mask[:] = 255
         return mask
+    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     detector = cv2.CascadeClassifier(cascade_path)
     if detector.empty():
         mask[:] = 255
