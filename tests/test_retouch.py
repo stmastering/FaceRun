@@ -34,3 +34,55 @@ def test_edit_session_undo_redo():
     assert session.settings == RetouchSettings()
     assert session.redo()
     assert session.settings.smoothing == 0.6
+
+
+def test_feature_protection_mask_covers_eyes_brows_and_lips():
+    from facerun.core.retouch import build_feature_protection_mask
+
+    points = np.full((478, 3), 50.0, dtype=np.float32)
+    # Spread the feature contours across a synthetic 200x200 face canvas.
+    contours = (
+        (33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7),
+        (362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382),
+        (70, 63, 105, 66, 107, 55, 65, 52, 53, 46),
+        (300, 293, 334, 296, 336, 285, 295, 282, 283, 276),
+        (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 308,
+         324, 318, 402, 317, 14, 87, 178, 88, 95, 78),
+    )
+    centers = ((55, 65), (140, 65), (55, 45), (140, 45), (100, 130))
+    for indices, (cx, cy) in zip(contours, centers):
+        for index, angle in zip(indices, np.linspace(0, 2 * np.pi, len(indices), endpoint=False)):
+            points[index, 0] = cx + 12 * np.cos(angle)
+            points[index, 1] = cy + 7 * np.sin(angle)
+
+    mask = build_feature_protection_mask((200, 200, 3), points)
+    assert mask.shape == (200, 200)
+    assert mask.dtype == np.uint8
+    assert mask.max() > 0
+    assert mask[65, 55] > 0
+    assert mask[65, 140] > 0
+    assert mask[130, 100] > 0
+    assert mask[190, 190] == 0
+
+
+def test_feature_protection_mask_handles_missing_or_invalid_landmarks():
+    from facerun.core.retouch import build_feature_protection_mask
+
+    empty = build_feature_protection_mask((64, 80, 3), None)
+    invalid = build_feature_protection_mask((64, 80, 3), np.zeros((20, 2)))
+    assert not empty.any()
+    assert not invalid.any()
+
+
+def test_feature_protection_preserves_masked_pixels():
+    from facerun.core.retouch import retouch_image
+
+    image = np.full((96, 96, 3), 120, dtype=np.uint8)
+    image[30:66, 30:66] = 180
+    protect = np.zeros((96, 96), dtype=np.uint8)
+    protect[30:66, 30:66] = 255
+    settings = RetouchSettings(1.0, 0.0, 0.0)
+    without = retouch_image(image, settings)
+    with_protection = retouch_image(image, settings, protect)
+    assert np.array_equal(with_protection[40:56, 40:56], image[40:56, 40:56])
+    assert not np.array_equal(without[40:56, 40:56], image[40:56, 40:56])
