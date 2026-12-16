@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QGraphicsPixmapItem, QAbstractItemView
 )
 
-from facerun.core.retouch import RetouchSettings, remove_spot, build_skin_mask, build_feature_protection_mask
+from facerun.core.retouch import RetouchSettings
 from facerun.core.image_io import read_color_image
 from facerun.core.retouchformer import bundled_model_paths
 from facerun.workers import RetouchWorker, BatchWorker, RetouchFormerWorker
@@ -183,7 +183,6 @@ class MainWindow(QMainWindow):
         self._workers = []
         self._request_id = 0
         self._pending_before = None
-        self._mask_enabled = False
         self._retouchformer_engine = None
         self._retouch_timer = QTimer(self)
         self._retouch_timer.setSingleShot(True)
@@ -207,7 +206,6 @@ class MainWindow(QMainWindow):
             QListWidget::item:selected { background:#3d506c;border:1px solid #8eafd9; }
         """)
         self.view = ImageView()
-        self.view.spot_callback = self._heal_at
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -218,7 +216,6 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
         for label, callback, shortcut in (
             ("Открыть", self.open_image, QKeySequence.StandardKey.Open),
-            ("Пакетная обработка", self.batch_export, None),
             ("Экспорт", self.export_image, QKeySequence.StandardKey.Save),
             ("Вписать", self.view.fit_to_window, None),
             ("До / После", self.toggle_compare, None),
@@ -335,8 +332,6 @@ class MainWindow(QMainWindow):
         self._showing_original = False
         self.view.set_image(image, fit=True)
         self._add_thumbnail(str(path), image)
-        if self._mask_enabled:
-            self._refresh_mask()
         self.statusBar().showMessage(f"{image.shape[1]} × {image.shape[0]} px — колесо: масштаб")
         if self._protect_features_enabled:
             self._schedule_retouch()
@@ -345,33 +340,6 @@ class MainWindow(QMainWindow):
         path = item.data(Qt.ItemDataRole.UserRole)
         if path and (self.current_path is None or str(self.current_path) != path):
             self.load_path(path)
-
-    def _set_spot_mode(self, enabled: bool):
-        self.view.set_spot_mode(enabled)
-        self.view.set_pan_mode(False)
-        if enabled:
-            self.statusBar().showMessage("Кисть удаления активна: щелчок по дефекту; колесо — размер; пробел + мышь — перемещение")
-        else:
-            self.statusBar().showMessage("Режим удаления дефектов выключен")
-
-    def _heal_at(self, x: int, y: int):
-        if self.result is None:
-            return
-        try:
-            self._retouch_timer.stop()
-            self._request_id += 1
-            self._history.append(self.result.copy())
-            self._redo_history.clear()
-            self.result = remove_spot(self.result, x, y, self.view.brush_radius)
-            self._retouch_base = self.result.copy()
-            self._pending_before = None
-            self._showing_original = False
-            self.view.set_image(self.result, fit=False)
-            if self._mask_enabled:
-                self._refresh_mask()
-            self.statusBar().showMessage(f"Дефект обработан ({x}, {y}). Ctrl+Z — отменить.")
-        except Exception as exc:
-            QMessageBox.critical(self, "Удаление дефекта", str(exc))
 
     def _schedule_retouch(self, *_):
         if self.result is None:
@@ -411,8 +379,6 @@ class MainWindow(QMainWindow):
         self.result = image
         self._showing_original = False
         self.view.set_image(image, fit=False)
-        if self._mask_enabled:
-            self._refresh_mask()
         self.statusBar().showMessage("Ретушь обновлена автоматически")
 
     def _on_auto_error(self, message, request_id):
@@ -491,81 +457,6 @@ class MainWindow(QMainWindow):
                 f"Не удалось выполнить AI-ретушь. Проверьте PyTorch, исходники модели и файл весов.\\n\\n{message}"
             )
 
-    def _load_landmark_model(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Выберите модель MediaPipe Face Landmarker", "",
-            "MediaPipe task model (*.task)"
-        )
-        if not path:
-            return
-        try:
-            new_landmarker = MediaPipeLandmarks(path)
-            old_landmarker = self._landmarker
-            self._landmarker = new_landmarker
-            if old_landmarker is not None:
-                old_landmarker.close()
-            self._feature_protection = None
-            if self.original is not None:
-                faces = self._landmarker.detect(self.original)
-                if faces:
-                    self._feature_protection = build_feature_protection_mask(
-                        self.original.shape, faces[0]
-                    )
-            self.statusBar().showMessage(
-                "Модель лица загружена" if self._feature_protection is not None
-                else "Модель загружена; лицо на текущем фото не найдено"
-            )
-        except Exception as exc:
-            QMessageBox.warning(self, "Модель лица", str(exc))
-
-    def _toggle_feature_protection(self, enabled):
-        self._protect_features_enabled = enabled
-        if enabled and self._landmarker is None:
-            self.protect_action.blockSignals(True)
-            self.protect_action.setChecked(False)
-            self.protect_action.blockSignals(False)
-            self._protect_features_enabled = False
-            QMessageBox.information(
-                self, "Защита черт лица",
-                "Сначала загрузите файл модели MediaPipe Face Landmarker (.task)."
-            )
-            return
-        if enabled and self.original is not None and self._feature_protection is None:
-            try:
-                faces = self._landmarker.detect(self.original)
-                if faces:
-                    self._feature_protection = build_feature_protection_mask(
-                        self.original.shape, faces[0]
-                    )
-            except Exception as exc:
-                QMessageBox.warning(self, "Защита черт лица", str(exc))
-                self.protect_action.setChecked(False)
-                self._protect_features_enabled = False
-                return
-        if enabled and self._feature_protection is None:
-            self.statusBar().showMessage("Лицо не найдено: защита черт лица не активирована")
-            self.protect_action.setChecked(False)
-            self._protect_features_enabled = False
-            return
-        self._schedule_retouch()
-        self.statusBar().showMessage(
-            "Защита глаз, бровей и губ включена" if enabled
-            else "Защита черт лица выключена"
-        )
-
-    def _toggle_mask(self, enabled):
-        self._mask_enabled = enabled
-        if enabled and self.result is not None:
-            self._refresh_mask()
-            self.statusBar().showMessage("Маска кожи: красным показана область воздействия ретуши")
-        else:
-            self.view.set_mask(None)
-            self.statusBar().showMessage("Отображение маски выключено")
-
-    def _refresh_mask(self):
-        if self.result is not None:
-            self.view.set_mask(build_skin_mask(self.result))
-
     def toggle_compare(self):
         if self.original is None or self.result is None:
             return
@@ -621,29 +512,6 @@ class MainWindow(QMainWindow):
             self.view.set_image(self.original, fit=False)
             if self._mask_enabled:
                 self._refresh_mask()
-
-    def batch_export(self):
-        paths, _ = QFileDialog.getOpenFileNames(
-            self, "Выберите фотографии для пакетной обработки", "",
-            "Изображения (*.jpg *.jpeg *.png *.tif *.tiff *.bmp)"
-        )
-        if not paths:
-            return
-        output_dir = QFileDialog.getExistingDirectory(self, "Папка экспорта")
-        if not output_dir:
-            return
-        worker = BatchWorker(paths, output_dir, self._settings())
-        worker.signals.finished.connect(self._on_batch_done)
-        worker.signals.error.connect(lambda msg: QMessageBox.critical(self, "Ошибка пакетной обработки", msg))
-        self._workers.append(worker)
-        worker.signals.finished.connect(lambda _value, w=worker: self._discard_worker(w))
-        worker.signals.error.connect(lambda _value, w=worker: self._discard_worker(w))
-        self.pool.start(worker)
-        self.statusBar().showMessage(f"Пакетная обработка: {len(paths)} файлов…")
-
-    def _on_batch_done(self, written):
-        QMessageBox.information(self, "FaceRun", f"Пакетная обработка завершена. Сохранено файлов: {len(written)}.")
-        self.statusBar().showMessage(f"Пакетный экспорт завершён: {len(written)} файлов")
 
     def export_image(self):
         if self.result is None:
