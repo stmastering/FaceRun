@@ -24,6 +24,14 @@ def main() -> None:
         subprocess.run(["git", "clone", "--filter=blob:none", SOURCE_REPO, str(SOURCE)], check=True)
         subprocess.run(["git", "-C", str(SOURCE), "checkout", SOURCE_COMMIT], check=True)
 
+    # These imports are unused upstream and drag tkinter into a headless runtime.
+    for source_file, unused_import in (
+        (SOURCE / "model" / "RetouchFormer.py", "from turtle import st\\n"),
+        (SOURCE / "model" / "gpen_model.py", "from turtle import up\\n"),
+    ):
+        text = source_file.read_text(encoding="utf-8")
+        source_file.write_text(text.replace(unused_import, ""), encoding="utf-8")
+
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     if not CHECKPOINT.is_file():
         downloaded = hf_hub_download(
