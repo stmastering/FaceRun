@@ -24,9 +24,16 @@ def _face_roi_mask(bgr: np.ndarray) -> np.ndarray:
     h, w = bgr.shape[:2]
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    detector = cv2.CascadeClassifier(cascade_path)
-    faces = detector.detectMultiScale(gray, scaleFactor=1.12, minNeighbors=5, minSize=(48, 48))
     mask = np.zeros((h, w), np.uint8)
+    # Keep the retouch pipeline usable if a reduced OpenCV build omits objdetect.
+    if not hasattr(cv2, "CascadeClassifier"):
+        mask[:] = 255
+        return mask
+    detector = cv2.CascadeClassifier(cascade_path)
+    if detector.empty():
+        mask[:] = 255
+        return mask
+    faces = detector.detectMultiScale(gray, scaleFactor=1.12, minNeighbors=5, minSize=(48, 48))
     if len(faces):
         x, y, fw, fh = max(faces, key=lambda r: r[2] * r[3])
         center = (x + fw // 2, y + int(fh * 0.53))
