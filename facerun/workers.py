@@ -59,3 +59,33 @@ class BatchWorker(QRunnable):
             self.signals.finished.emit(written)
         except Exception as exc:
             self.signals.error.emit(str(exc))
+
+
+class RetouchFormerWorker(QRunnable):
+    """Load optional RetouchFormer and run inference without blocking the UI."""
+
+    def __init__(
+        self, image: np.ndarray, source_root: str, checkpoint: str,
+        strength: float = 1.0, engine=None
+    ):
+        super().__init__()
+        self.image = image.copy()
+        self.source_root = source_root
+        self.checkpoint = checkpoint
+        self.strength = float(np.clip(strength, 0.0, 1.0))
+        self.engine = engine
+        self.signals = WorkerSignals()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            if self.engine is None:
+                from facerun.core.retouchformer import RetouchFormerEngine
+                self.engine = RetouchFormerEngine(self.source_root, self.checkpoint)
+            generated = self.engine.retouch(self.image)
+            result = cv2.addWeighted(
+                self.image, 1.0 - self.strength, generated, self.strength, 0.0
+            )
+            self.signals.finished.emit((result, self.engine))
+        except Exception as exc:
+            self.signals.error.emit(str(exc))
