@@ -7,7 +7,7 @@ import numpy as np
 from PySide6.QtCore import Qt, QThreadPool, QSize, QTimer, QPoint
 from PySide6.QtGui import (
     QAction, QImage, QPixmap, QIcon, QCursor, QPainter, QPen, QColor,
-    QKeySequence, QFont
+    QKeySequence
 )
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QLabel, QFileDialog, QVBoxLayout, QSlider,
@@ -252,7 +252,6 @@ class MainWindow(QMainWindow):
         self.tone = self._slider(controls, 12)
         controls.addWidget(QLabel("Сохранение текстуры"))
         self.texture = self._slider(controls, 82)
-        self.brush_size_value = self.view.brush_radius
         for slider in (self.smooth, self.tone, self.texture):
             slider.valueChanged.connect(self._schedule_retouch)
         reset_btn = QPushButton("Сбросить")
