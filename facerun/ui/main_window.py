@@ -342,7 +342,6 @@ class MainWindow(QMainWindow):
                 "Переустановите FaceRun или скачайте полную AI-сборку."
             )
             return
-        self._retouch_timer.stop()
         self._request_id += 1
         request_id = self._request_id
         self.ai_button.setEnabled(False)
@@ -378,8 +377,6 @@ class MainWindow(QMainWindow):
             self._history.append(self.result.copy())
         self._redo_history.clear()
         self.result = image
-        self._retouch_base = image.copy()
-        self._pending_before = None
         self._showing_original = False
         self.view.set_image(image, fit=False)
         self.statusBar().showMessage(
@@ -412,8 +409,6 @@ class MainWindow(QMainWindow):
             return
         self._showing_original = False
         self.view.set_image(self.result, fit=False)
-        if self._mask_enabled:
-            self._refresh_mask()
         self.statusBar().showMessage("Последнее изменение отменено")
 
     def redo(self):
@@ -422,8 +417,7 @@ class MainWindow(QMainWindow):
         if self._redo_history and self.result is not None:
             self._history.append(self.result.copy())
             self.result = self._redo_history.pop()
-            self._retouch_base = self.result.copy()
-            self._showing_original = False
+                self._showing_original = False
             self.view.set_image(self.result, fit=False)
             self.statusBar().showMessage("Изменение восстановлено")
 
@@ -435,11 +429,8 @@ class MainWindow(QMainWindow):
                 self._history.append(self.result.copy())
                 self._redo_history.clear()
             self.result = self.original.copy()
-                self._pending_before = None
-            self._showing_original = False
+                self._showing_original = False
             self.view.set_image(self.original, fit=False)
-            if self._mask_enabled:
-                self._refresh_mask()
 
     def export_image(self):
         if self.result is None:
