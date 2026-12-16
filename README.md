@@ -11,7 +11,7 @@ FaceRun is a Windows x64 portrait editor with a deliberately simplified workflow
 - The original photo remains unchanged; every AI run starts from the loaded original rather than compounding prior output.
 - PyTorch, upstream inference modules and the 690 MB checkpoint are prepared and bundled into the Windows one-file build.
 
-The model is computationally heavy. First inference may take several minutes on CPU; a compatible NVIDIA GPU can accelerate it. Output quality and speed still require evaluation on real portrait sets. The editor is a local-first independent project and does not claim parity with commercial apps.
+The model is computationally heavy. The reproducible Windows build uses CPU-only PyTorch, so inference may take several minutes and does not require an NVIDIA GPU. Output quality and speed still require evaluation on real portrait sets. The editor is a local-first independent project and does not claim parity with commercial apps.
 
 ## Stack
 
