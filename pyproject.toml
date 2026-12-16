@@ -20,6 +20,7 @@ dependencies = [
 landmarks = ["mediapipe>=0.10.14"]
 onnx = ["onnxruntime>=1.18"]
 gpu = ["onnxruntime-gpu>=1.18"]
+retouchformer = ["torch>=2.2", "torchvision>=0.17", "einops>=0.7"]
 dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 build = ["pyinstaller>=6.8", "mediapipe>=0.10.14"]
 
