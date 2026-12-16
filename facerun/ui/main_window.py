@@ -174,7 +174,6 @@ class MainWindow(QMainWindow):
         self.pool = QThreadPool.globalInstance()
         self.original = None
         self.result = None
-        self._retouch_base = None
         self.current_path = None
         self._history: list[np.ndarray] = []
         self._redo_history: list[np.ndarray] = []
@@ -318,8 +317,6 @@ class MainWindow(QMainWindow):
         self.view.set_image(image, fit=True)
         self._add_thumbnail(str(path), image)
         self.statusBar().showMessage(f"{image.shape[1]} × {image.shape[0]} px — колесо: масштаб")
-        if self._protect_features_enabled:
-            self._schedule_retouch()
 
     def _select_film_item(self, item):
         path = item.data(Qt.ItemDataRole.UserRole)
@@ -400,7 +397,6 @@ class MainWindow(QMainWindow):
         self.view.set_mask(None)
 
     def undo(self):
-        self._retouch_timer.stop()
         self._request_id += 1
         if self._history and self.result is not None:
             self._redo_history.append(self.result.copy())
@@ -417,7 +413,7 @@ class MainWindow(QMainWindow):
         if self._redo_history and self.result is not None:
             self._history.append(self.result.copy())
             self.result = self._redo_history.pop()
-                self._showing_original = False
+            self._showing_original = False
             self.view.set_image(self.result, fit=False)
             self.statusBar().showMessage("Изменение восстановлено")
 
@@ -429,7 +425,7 @@ class MainWindow(QMainWindow):
                 self._history.append(self.result.copy())
                 self._redo_history.clear()
             self.result = self.original.copy()
-                self._showing_original = False
+            self._showing_original = False
             self.view.set_image(self.original, fit=False)
 
     def export_image(self):
