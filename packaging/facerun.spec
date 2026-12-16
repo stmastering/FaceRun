@@ -2,7 +2,7 @@
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-ROOT = Path(SPECPATH).resolve().parent.parent
+ROOT = Path(SPECPATH).resolve().parent
 source_root = ROOT / "third_party" / "RetouchFormer_AAAI_24"
 weights = ROOT / "models" / "retouchformer" / "gen_best.pth"
 if not (source_root / "model" / "RetouchFormer.py").is_file():
