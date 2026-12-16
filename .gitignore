@@ -10,3 +10,6 @@ dist/
 *.egg-info/
 models/*
 !models/README.md
+
+third_party/*
+!third_party/README.md
