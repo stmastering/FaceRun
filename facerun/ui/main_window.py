@@ -103,17 +103,14 @@ class ImageView(QGraphicsView):
             return
         scale = max(0.25, self.transform().m11())
         radius = max(3, min(90, int(self.brush_radius * scale)))
-        size = radius * 2 + 130
+        size = radius * 2 + 10
         pix = QPixmap(size, size)
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(QColor("#ffcf40"), 2))
-        center = QPoint(radius + 4, radius + 4)
+        center = QPoint(radius + 5, radius + 5)
         painter.drawEllipse(center, radius, radius)
-        painter.setPen(QPen(QColor("#ffffff"), 1))
-        painter.setFont(QFont("Segoe UI", 9))
-        painter.drawText(radius * 2 + 12, radius + 8, "Зона удаления")
         painter.end()
         self.viewport().setCursor(QCursor(pix, center.x(), center.y()))
 
@@ -243,6 +240,8 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self.mask_action)
 
         dock = QDockWidget("Ретушь", self)
+        dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
         panel = QWidget()
         controls = QVBoxLayout(panel)
         controls.setContentsMargins(10, 8, 10, 8)
@@ -253,12 +252,7 @@ class MainWindow(QMainWindow):
         self.tone = self._slider(controls, 12)
         controls.addWidget(QLabel("Сохранение текстуры"))
         self.texture = self._slider(controls, 82)
-        controls.addWidget(QLabel("Размер кисти удаления дефектов"))
-        self.brush_size = self._slider(controls, 12)
-        self.brush_size.setRange(2, 100)
-        self.brush_label = QLabel("Радиус: 12 px")
-        controls.addWidget(self.brush_label)
-        self.brush_size.valueChanged.connect(self._brush_size_changed)
+        self.brush_size_value = self.view.brush_radius
         for slider in (self.smooth, self.tone, self.texture):
             slider.valueChanged.connect(self._schedule_retouch)
         reset_btn = QPushButton("Сбросить")
@@ -269,6 +263,8 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
         film = QDockWidget("Фотолента", self)
+        film.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        film.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea)
         self.filmstrip = QListWidget()
         self.filmstrip.setViewMode(QListWidget.ViewMode.IconMode)
         self.filmstrip.setFlow(QListWidget.Flow.LeftToRight)
@@ -368,10 +364,6 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().showMessage("Режим удаления дефектов выключен")
 
-    def _brush_size_changed(self, value):
-        self.brush_label.setText(f"Радиус: {value} px")
-        self.view.set_brush_radius(value)
-
     def _heal_at(self, x: int, y: int):
         if self.result is None:
             return
@@ -380,7 +372,7 @@ class MainWindow(QMainWindow):
             self._request_id += 1
             self._history.append(self.result.copy())
             self._redo_history.clear()
-            self.result = remove_spot(self.result, x, y, self.brush_size.value())
+            self.result = remove_spot(self.result, x, y, self.view.brush_radius)
             self._retouch_base = self.result.copy()
             self._pending_before = None
             self._showing_original = False
