@@ -4,7 +4,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt, QThreadPool, QSize, QTimer, QPoint
+from PySide6.QtCore import Qt, QThreadPool, QSize, QPoint
 from PySide6.QtGui import (
     QAction, QImage, QPixmap, QIcon, QCursor, QPainter, QPen, QColor,
     QKeySequence
@@ -16,10 +16,9 @@ from PySide6.QtWidgets import (
     QGraphicsPixmapItem, QAbstractItemView
 )
 
-from facerun.core.retouch import RetouchSettings
 from facerun.core.image_io import read_color_image
 from facerun.core.retouchformer import bundled_model_paths
-from facerun.workers import RetouchWorker, BatchWorker, RetouchFormerWorker
+from facerun.workers import RetouchFormerWorker
 
 
 class ImageView(QGraphicsView):
@@ -182,12 +181,7 @@ class MainWindow(QMainWindow):
         self._showing_original = False
         self._workers = []
         self._request_id = 0
-        self._pending_before = None
         self._retouchformer_engine = None
-        self._retouch_timer = QTimer(self)
-        self._retouch_timer.setSingleShot(True)
-        self._retouch_timer.setInterval(220)
-        self._retouch_timer.timeout.connect(self._start_auto_retouch)
         self._build_ui()
 
     def _build_ui(self):
@@ -276,12 +270,6 @@ class MainWindow(QMainWindow):
         layout.addWidget(slider)
         return slider
 
-    def _settings(self):
-        return RetouchSettings(
-            self.smooth.value() / 100, self.tone.value() / 100,
-            self.texture.value() / 100
-        )
-
     def open_image(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Открыть фотографию", "",
@@ -320,14 +308,11 @@ class MainWindow(QMainWindow):
         if image is None:
             QMessageBox.warning(self, "FaceRun", f"Не удалось декодировать изображение:\\n{path}")
             return
-        self._retouch_timer.stop()
         self.current_path = Path(path)
         self.original = image
         self.result = image.copy()
-        self._retouch_base = image.copy()
         self._history.clear()
         self._redo_history.clear()
-        self._pending_before = None
         self._request_id += 1
         self._showing_original = False
         self.view.set_image(image, fit=True)
@@ -340,51 +325,6 @@ class MainWindow(QMainWindow):
         path = item.data(Qt.ItemDataRole.UserRole)
         if path and (self.current_path is None or str(self.current_path) != path):
             self.load_path(path)
-
-    def _schedule_retouch(self, *_):
-        if self.result is None:
-            return
-        if self._pending_before is None:
-            self._pending_before = self.result.copy()
-        self._retouch_timer.start()
-
-    def _start_auto_retouch(self):
-        if self._retouch_base is None:
-            return
-        self._request_id += 1
-        request_id = self._request_id
-        worker = RetouchWorker(
-            self._retouch_base.copy(), self._settings(),
-            self._feature_protection if self._protect_features_enabled else None
-        )
-        worker.signals.finished.connect(
-            lambda image, rid=request_id: self._on_auto_result(image, rid)
-        )
-        worker.signals.error.connect(
-            lambda message, rid=request_id: self._on_auto_error(message, rid)
-        )
-        self._workers.append(worker)
-        worker.signals.finished.connect(lambda _image, w=worker: self._discard_worker(w))
-        worker.signals.error.connect(lambda _message, w=worker: self._discard_worker(w))
-        self.pool.start(worker)
-        self.statusBar().showMessage("Автоматическая ретушь…")
-
-    def _on_auto_result(self, image, request_id):
-        if request_id != self._request_id:
-            return
-        if self._pending_before is not None:
-            self._history.append(self._pending_before)
-            self._pending_before = None
-            self._redo_history.clear()
-        self.result = image
-        self._showing_original = False
-        self.view.set_image(image, fit=False)
-        self.statusBar().showMessage("Ретушь обновлена автоматически")
-
-    def _on_auto_error(self, message, request_id):
-        if request_id == self._request_id:
-            self._pending_before = None
-            QMessageBox.critical(self, "Ошибка обработки", message)
 
     def _discard_worker(self, worker):
         if worker in self._workers:
@@ -442,8 +382,6 @@ class MainWindow(QMainWindow):
         self._pending_before = None
         self._showing_original = False
         self.view.set_image(image, fit=False)
-        if self._mask_enabled:
-            self._refresh_mask()
         self.statusBar().showMessage(
             "RetouchFormer завершил обработку. Ctrl+Z — отменить."
         )
@@ -462,23 +400,16 @@ class MainWindow(QMainWindow):
             return
         self._showing_original = not self._showing_original
         self.view.set_image(self.original if self._showing_original else self.result, fit=False)
-        if self._mask_enabled and not self._showing_original:
-            self._refresh_mask()
-        else:
-            self.view.set_mask(None)
+        self.view.set_mask(None)
 
     def undo(self):
         self._retouch_timer.stop()
         self._request_id += 1
-        if self._pending_before is not None:
-            self.result = self._pending_before
-            self._pending_before = None
-        elif self._history and self.result is not None:
+        if self._history and self.result is not None:
             self._redo_history.append(self.result.copy())
             self.result = self._history.pop()
         else:
             return
-        self._retouch_base = self.result.copy()
         self._showing_original = False
         self.view.set_image(self.result, fit=False)
         if self._mask_enabled:
@@ -494,8 +425,6 @@ class MainWindow(QMainWindow):
             self._retouch_base = self.result.copy()
             self._showing_original = False
             self.view.set_image(self.result, fit=False)
-            if self._mask_enabled:
-                self._refresh_mask()
             self.statusBar().showMessage("Изменение восстановлено")
 
     def reset(self):
@@ -506,8 +435,7 @@ class MainWindow(QMainWindow):
                 self._history.append(self.result.copy())
                 self._redo_history.clear()
             self.result = self.original.copy()
-            self._retouch_base = self.original.copy()
-            self._pending_before = None
+                self._pending_before = None
             self._showing_original = False
             self.view.set_image(self.original, fit=False)
             if self._mask_enabled:
