@@ -8,6 +8,18 @@ import cv2
 import numpy as np
 
 
+
+def bundled_model_paths() -> tuple[Path, Path]:
+    """Return bundled RetouchFormer source and checkpoint paths."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        root = Path(sys._MEIPASS)
+    else:
+        root = Path(__file__).resolve().parents[2]
+    return (
+        root / "third_party" / "RetouchFormer_AAAI_24",
+        root / "models" / "retouchformer" / "gen_best.pth",
+    )
+
 class RetouchFormerEngine:
     """Optional adapter for the upstream RetouchFormer inference model.
 
