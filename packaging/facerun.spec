@@ -3,8 +3,8 @@ from PyInstaller.utils.hooks import collect_submodules
 
 hiddenimports = collect_submodules("cv2")
 a = Analysis(
-    ["facerun/__main__.py"],
-    pathex=["."],
+    ["../facerun/__main__.py"],
+    pathex=[".."],
     binaries=[],
     datas=[],
     hiddenimports=hiddenimports,
